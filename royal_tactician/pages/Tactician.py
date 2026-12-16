@@ -29,7 +29,7 @@ Regras:
 - Faz perguntas úteis quando precisares de saber as cartas, níveis ou arena do jogador."""
 
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
 
 @st.cache_resource
@@ -41,7 +41,16 @@ def get_llm(model_name: str) -> GoogleGenAI:
             include_thoughts=False,
         ),
     )
-    return GoogleGenAI(model=model_name, generation_config=config)
+    http_options = types.HttpOptions(
+        timeout=15_000,  # 15 segundos em ms (evita ficar preso à espera)
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
+    return GoogleGenAI(
+        model=model_name,
+        generation_config=config,
+        http_options=http_options,
+        max_retries=0,
+    )
 
 
 def build_chat_history(messages: list[dict[str, str]]) -> list[ChatMessage]:
