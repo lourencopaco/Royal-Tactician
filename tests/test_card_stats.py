@@ -1,7 +1,8 @@
 import unittest
 
 from royal_tactician.card_stats import format_card_stats_summary, scale_stat
-from royal_tactician.clash_api import format_player_context
+from royal_tactician.clash_api import card_variant_label, format_player_context
+from royal_tactician.knowledge import retrieve_relevant_knowledge
 
 
 class TestCardStats(unittest.TestCase):
@@ -50,6 +51,28 @@ class TestCardStats(unittest.TestCase):
         ctx = format_player_context(sample_player)
         self.assertIn("Ronin (Nível 13, 5 elixir) | HP ~2147", ctx)
         self.assertIn("Fireball (Nível 16, 4 elixir) | Dano ~1102, Dano Torre ~255", ctx)
+
+    def test_card_variant_label_and_hero_context(self):
+        self.assertEqual(card_variant_label({"evolutionLevel": 1}), "Evo")
+        self.assertEqual(card_variant_label({"evolutionLevel": 2}), "Herói")
+        self.assertEqual(card_variant_label({"evolutionLevel": 3}), "Evo + Herói")
+        self.assertEqual(card_variant_label({}), "")
+
+        player = {
+            "name": "skehmet",
+            "tag": "#2QCGJ2C2P",
+            "currentDeck": [
+                {"name": "Knight", "level": 15, "maxLevel": 16, "elixirCost": 3, "evolutionLevel": 2},
+                {"name": "Cannon", "level": 15, "maxLevel": 16, "elixirCost": 3, "evolutionLevel": 1},
+            ],
+            "cards": [],
+        }
+        ctx = format_player_context(player)
+        self.assertIn("Knight (Nível 15, 3 elixir) (Herói)", ctx)
+        self.assertIn("Cannon (Nível 15, 3 elixir) (Evo)", ctx)
+
+        kb = retrieve_relevant_knowledge("como usar o knight?", player_data=player)
+        self.assertIn("## Hero Knight", kb)
 
 
 if __name__ == "__main__":

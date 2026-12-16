@@ -10,6 +10,7 @@ try:
     from royal_tactician.clash_api import (
         ClashRoyaleAPIError,
         average_elixir,
+        card_variant_label,
         display_card_level,
         fetch_player,
         format_player_context,
@@ -19,6 +20,7 @@ except ImportError:
     from clash_api import (
         ClashRoyaleAPIError,
         average_elixir,
+        card_variant_label,
         display_card_level,
         fetch_player,
         format_player_context,
@@ -158,8 +160,9 @@ def render_player_sidebar() -> None:
                 st.markdown(f"**Deck atual** ({avg:.1f} elixir médio)")
                 for card in deck:
                     lvl = display_card_level(card)
-                    evo = " (Evo)" if card.get("evolutionLevel") else ""
-                    st.caption(f"• {card.get('name', '?')} — Nv. {lvl}{evo}")
+                    variant = card_variant_label(card)
+                    variant_suffix = f" ({variant})" if variant else ""
+                    st.caption(f"• {card.get('name', '?')} — Nv. {lvl}{variant_suffix}")
 
             if st.button("Limpar perfil", use_container_width=True):
                 st.session_state.pop("player_data", None)

@@ -14,7 +14,13 @@
 - Tipo: Tower Troop Lendária
 - Mecânica principal: Além de defender, cozinha panquecas periodicamente e atira-as à tropa aliada com maior vida em campo, **aumentando +1 nível** à tropa. Demora mais a cozinhar quando está sob ataque direto. Ideal para decks de *beatdown* e *pushes* pesados.
 
+## Hero Knight
+- Tipo: Variante **Herói** do Knight (`evolutionLevel: 2`) | Elixir: 3 (+2 habilidade ativa)
+- Habilidade ativa (**Triumphant Taunt**, 2 elixir): Ganha um escudo protetor e provoca todos os inimigos próximos (tropas, construções e até **Torres da Coroa**) num raio de 6.5 quadrados, forçando-os a mudar de alvo para ele durante até 5 segundos (ou até o escudo quebrar / ele morrer).
+- Regras táticas: Uso único por colocação (*snapshot* — só puxa unidades que já estejam em campo e ao alcance no momento da ativação). Excelente para proteger *win conditions* como Hog Rider ou desviar dano de torres e defensores.
+
 ## Card Evolutions & Hero Variants (evolutionLevel)
-- Cartas com `evolutionLevel` >= 1 estão desbloqueadas como **Evolução** (ex.: Evo Cannon dispara barragem em área no spawn; Evo Knight reduz dano recebido enquanto se move/não ataca; Evo Dart Goblin dispara dardos venenosos com dano contínuo; Evo Firecracker, Evo Ice Spirit, etc.).
-- Algumas cartas possuem níveis adicionais de evolução/variante Hero (`evolutionLevel` = 2 ou `maxEvolutionLevel` = 2 ou 3 na API, como Knight, Giant, Valkyrie, Musketeer, Wizard, Berserker, Barbarian Barrel).
+- Na API do Clash Royale, `evolutionLevel = 1` indica a versão **Evo (Evolução)** equipada (ex.: Evo Cannon dispara barragem em área no spawn; Evo Dart Goblin dispara dardos venenosos com dano contínuo; Evo Knight reduz dano recebido enquanto não ataca).
+- `evolutionLevel = 2` indica a versão **Herói (Hero)** equipada, com **habilidade ativa de elixir** em campo (não é uma Evo de ciclo; ex.: Hero Knight com *Triumphant Taunt*, Hero Berserker com *Savage Survival*).
+- `maxEvolutionLevel = 3` significa que a carta possui tanto versão Evo (1) como versão Herói (2), como Knight, Giant, Valkyrie, Musketeer e Wizard.
 - Nota sobre níveis atuais do jogo: o nível máximo das cartas atualmente no Clash Royale é **16** (nível 15 e 16 são topo de *ladder*).

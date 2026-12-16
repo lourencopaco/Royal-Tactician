@@ -35,6 +35,18 @@ def display_card_level(card: dict[str, Any]) -> int:
     return 16 - max_level + level
 
 
+def card_variant_label(card: dict[str, Any]) -> str:
+    """Identifica se a carta está em versão Evo (1), Herói (2) ou ambas (3)."""
+    evo_level = card.get("evolutionLevel")
+    if evo_level == 1:
+        return "Evo"
+    if evo_level == 2:
+        return "Herói"
+    if evo_level == 3:
+        return "Evo + Herói"
+    return ""
+
+
 def average_elixir(deck: list[dict[str, Any]]) -> float:
     """Calcula o custo médio de elixir de um deck."""
     costs = [float(card["elixirCost"]) for card in deck if "elixirCost" in card]
@@ -115,10 +127,13 @@ def format_player_context(player: dict[str, Any]) -> str:
         card_name = card.get("name", "?")
         lvl = display_card_level(card)
         elixir = card.get("elixirCost", "?")
-        evo = " (Evo)" if card.get("evolutionLevel") else ""
+        variant = card_variant_label(card)
+        variant_suffix = f" ({variant})" if variant else ""
         stats_summary = format_card_stats_summary(card_name, lvl)
         stats_suffix = f" | {stats_summary}" if stats_summary else ""
-        deck_lines.append(f"- {card_name} (Nível {lvl}, {elixir} elixir){evo}{stats_suffix}")
+        deck_lines.append(
+            f"- {card_name} (Nível {lvl}, {elixir} elixir){variant_suffix}{stats_suffix}"
+        )
 
     cards = player.get("cards") or []
     top_cards = sorted(cards, key=display_card_level, reverse=True)[:16]

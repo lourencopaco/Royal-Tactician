@@ -73,7 +73,10 @@ def retrieve_relevant_knowledge(
     if player_data:
         for card in player_data.get("currentDeck") or []:
             if name := card.get("name"):
-                deck_names.append(name.lower())
+                lowered = name.lower()
+                deck_names.append(lowered)
+                if card.get("evolutionLevel") in (2, 3):
+                    deck_names.append(f"hero {lowered}")
             if card.get("evolutionLevel"):
                 has_evo = True
         for support in player_data.get("currentSupportCards") or []:
