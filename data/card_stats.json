@@ -1,0 +1,68 @@
+{
+  "_schema": {
+    "description": "Base card stats at Tournament Standard (Level 11). Scaling by level is calculated automatically in Python.",
+    "fields": {
+      "hp_11": "Hitpoints at level 11 (optional for spells)",
+      "damage_11": "Damage per hit / area damage at level 11",
+      "crown_damage_11": "Crown tower damage at level 11 (for spells)",
+      "hit_speed": "Seconds between attacks (does not scale with level)",
+      "targets": "Ground / Air / Ground & Air / Buildings",
+      "range": "Attack range (Melee / tiles)"
+    }
+  },
+  "cards": {
+    "Cannon": {
+      "hp_11": 824,
+      "damage_11": 202,
+      "hit_speed": 0.9,
+      "targets": "Ground",
+      "range": "5.5"
+    },
+    "Knight": {
+      "hp_11": 1766,
+      "damage_11": 202,
+      "hit_speed": 1.2,
+      "targets": "Ground",
+      "range": "Melee: Medium"
+    },
+    "Dart Goblin": {
+      "hp_11": 261,
+      "damage_11": 143,
+      "hit_speed": 0.7,
+      "targets": "Air & Ground",
+      "range": "6.5"
+    },
+    "Fireball": {
+      "damage_11": 688,
+      "crown_damage_11": 159,
+      "targets": "Air & Ground",
+      "range": "2.5 radius"
+    },
+    "Hog Rider": {
+      "hp_11": 1697,
+      "damage_11": 317,
+      "hit_speed": 1.6,
+      "targets": "Buildings",
+      "range": "Melee: Short"
+    },
+    "The Log": {
+      "damage_11": 268,
+      "crown_damage_11": 35,
+      "targets": "Ground",
+      "range": "10.1"
+    },
+    "Ice Spirit": {
+      "hp_11": 215,
+      "damage_11": 110,
+      "targets": "Air & Ground",
+      "range": "2.5"
+    },
+    "Ronin": {
+      "hp_11": 1779,
+      "damage_11": 371,
+      "hit_speed": 1.3,
+      "targets": "Ground",
+      "range": "Melee: Medium"
+    }
+  }
+}

@@ -4,6 +4,11 @@ from urllib.parse import quote
 
 import httpx
 
+try:
+    from royal_tactician.card_stats import format_card_stats_summary
+except ImportError:
+    from card_stats import format_card_stats_summary
+
 BASE_URL = "https://api.clashroyale.com/v1"
 
 
@@ -107,10 +112,13 @@ def format_player_context(player: dict[str, Any]) -> str:
     avg_elixir = average_elixir(deck)
     deck_lines = []
     for card in deck:
+        card_name = card.get("name", "?")
         lvl = display_card_level(card)
         elixir = card.get("elixirCost", "?")
         evo = " (Evo)" if card.get("evolutionLevel") else ""
-        deck_lines.append(f"- {card.get('name', '?')} (Nível {lvl}, {elixir} elixir){evo}")
+        stats_summary = format_card_stats_summary(card_name, lvl)
+        stats_suffix = f" | {stats_summary}" if stats_summary else ""
+        deck_lines.append(f"- {card_name} (Nível {lvl}, {elixir} elixir){evo}{stats_suffix}")
 
     cards = player.get("cards") or []
     top_cards = sorted(cards, key=display_card_level, reverse=True)[:16]
