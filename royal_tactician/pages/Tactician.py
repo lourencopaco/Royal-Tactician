@@ -6,6 +6,23 @@ from llama_index.core.base.llms.types import ChatMessage, MessageRole
 from llama_index.llms.google_genai import GoogleGenAI
 from google.genai import types
 
+try:
+    from royal_tactician.clash_api import (
+        ClashRoyaleAPIError,
+        average_elixir,
+        display_card_level,
+        fetch_player,
+        format_player_context,
+    )
+except ImportError:
+    from clash_api import (
+        ClashRoyaleAPIError,
+        average_elixir,
+        display_card_level,
+        fetch_player,
+        format_player_context,
+    )
+
 #Carrega as variáveis do .env
 load_dotenv()
 
@@ -42,7 +59,7 @@ def get_llm(model_name: str) -> GoogleGenAI:
         ),
     )
     http_options = types.HttpOptions(
-        timeout=15_000,  # 15 segundos em ms (evita ficar preso à espera)
+        timeout=15_000, 
         retry_options=types.HttpRetryOptions(attempts=1),
     )
     return GoogleGenAI(
@@ -53,8 +70,18 @@ def get_llm(model_name: str) -> GoogleGenAI:
     )
 
 
-def build_chat_history(messages: list[dict[str, str]]) -> list[ChatMessage]:
-    history = [ChatMessage(role=MessageRole.SYSTEM, content=SYSTEM_PROMPT)]
+def build_chat_history(
+    messages: list[dict[str, str]],
+    player_context: str | None = None,
+) -> list[ChatMessage]:
+    system_prompt = SYSTEM_PROMPT
+    if player_context:
+        system_prompt = (
+            f"{SYSTEM_PROMPT}\n\n"
+            "Dados atuais do jogador (usa esta informação para personalizar os teus conselhos):\n"
+            f"{player_context}"
+        )
+    history = [ChatMessage(role=MessageRole.SYSTEM, content=system_prompt)]
     for msg in messages:
         # A API do Gemini espera que o histórico comece com uma mensagem do utilizador,
         # por isso ignoramos a saudação inicial fixa do assistente.
@@ -71,6 +98,62 @@ def stream_reply(llm: GoogleGenAI, history: list[ChatMessage]):
         if len(text) > seen_len:
             yield text[seen_len:]
             seen_len = len(text)
+
+def render_player_sidebar() -> None:
+    with st.sidebar:
+        st.header("Perfil do Jogador")
+
+        if not os.getenv("CLASH_ROYALE_API_KEY"):
+            st.warning(
+                "Configura `CLASH_ROYALE_API_KEY` no `.env` para ligar à API do Clash Royale."
+            )
+
+        with st.form("player_tag_form"):
+            tag_input = st.text_input(
+                "Player Tag",
+                value=st.session_state.get("player_tag", ""),
+                placeholder="#2PP",
+            )
+            submitted = st.form_submit_button("Carregar perfil", use_container_width=True)
+
+        if submitted:
+            try:
+                with st.spinner("A carregar perfil..."):
+                    player = fetch_player(tag_input)
+                st.session_state.player_data = player
+                st.session_state.player_tag = player.get("tag", tag_input)
+                st.session_state.player_context = format_player_context(player)
+                st.success(f"Perfil de {player.get('name', 'jogador')} carregado!")
+            except (ClashRoyaleAPIError, ValueError) as exc:
+                st.error(str(exc))
+
+        if player := st.session_state.get("player_data"):
+            st.divider()
+            st.subheader(f"{player.get('name', 'Jogador')} ({player.get('tag', '')})")
+
+            col1, col2 = st.columns(2)
+            col1.metric("Troféus", player.get("trophies", 0))
+            col2.metric("Nível do Rei", player.get("expLevel", "?"))
+
+            arena_name = (player.get("arena") or {}).get("name", "Desconhecida")
+            st.caption(f"Arena: {arena_name}")
+
+            deck = player.get("currentDeck") or []
+            if deck:
+                avg = average_elixir(deck)
+                st.markdown(f"**Deck atual** ({avg:.1f} elixir médio)")
+                for card in deck:
+                    lvl = display_card_level(card)
+                    evo = " (Evo)" if card.get("evolutionLevel") else ""
+                    st.caption(f"• {card.get('name', '?')} — Nv. {lvl}{evo}")
+
+            if st.button("Limpar perfil", use_container_width=True):
+                st.session_state.pop("player_data", None)
+                st.session_state.pop("player_context", None)
+                st.rerun()
+
+
+render_player_sidebar()
 
 if "messages" not in st.session_state:
     st.session_state.messages = [
@@ -96,7 +179,10 @@ if prompt := st.chat_input("Escreve a tua dúvida sobre Clash Royale..."):
         for model_name in MODELS:
             try:
                 llm = get_llm(model_name)
-                history = build_chat_history(st.session_state.messages)
+                history = build_chat_history(
+                    st.session_state.messages,
+                    player_context=st.session_state.get("player_context"),
+                )
                 reply = str(st.write_stream(stream_reply(llm, history)) or "")
                 last_error = None
                 break

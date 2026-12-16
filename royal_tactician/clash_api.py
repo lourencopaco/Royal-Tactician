@@ -24,12 +24,10 @@ def normalize_tag(tag: str) -> str:
 
 
 def display_card_level(card: dict[str, Any]) -> int:
-    """Converte o nível relativo da API para o nível real de jogo (1-15)."""
+    """Converte o nível relativo da API para o nível real de jogo (1-16)."""
     level = int(card.get("level", 1))
-    max_level = int(card.get("maxLevel", 14))
-    if max_level <= 14:
-        return 14 - max_level + level
-    return level
+    max_level = int(card.get("maxLevel", 16))
+    return 16 - max_level + level
 
 
 def average_elixir(deck: list[dict[str, Any]]) -> float:
