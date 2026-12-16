@@ -46,11 +46,16 @@ Regras:
 - Faz perguntas úteis quando precisares de saber as cartas, níveis ou arena do jogador."""
 
 
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+MODELS = [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+]
 
 
 @st.cache_resource
-def get_llm(model_name: str) -> GoogleGenAI:
+def get_llm(model_name: str, timeout_ms: int = 60_000) -> GoogleGenAI:
     config = types.GenerateContentConfig(
         temperature=0.3,
         thinking_config=types.ThinkingConfig(
@@ -59,7 +64,7 @@ def get_llm(model_name: str) -> GoogleGenAI:
         ),
     )
     http_options = types.HttpOptions(
-        timeout=60_000, 
+        timeout=timeout_ms,
         retry_options=types.HttpRetryOptions(attempts=1),
     )
     return GoogleGenAI(
@@ -175,19 +180,22 @@ if prompt := st.chat_input("Escreve a tua dúvida sobre Clash Royale..."):
     with st.chat_message("assistant"):
         reply = ""
         last_error: Exception | None = None
+        placeholder = st.empty()
+        history = build_chat_history(
+            st.session_state.messages,
+            player_context=st.session_state.get("player_context"),
+        )
 
         for model_name in MODELS:
             try:
-                llm = get_llm(model_name)
-                history = build_chat_history(
-                    st.session_state.messages,
-                    player_context=st.session_state.get("player_context"),
-                )
-                reply = str(st.write_stream(stream_reply(llm, history)) or "")
+                llm = get_llm(model_name, timeout_ms=60_000)
+                with placeholder.container():
+                    reply = str(st.write_stream(stream_reply(llm, history)) or "")
                 last_error = None
                 break
             except Exception as exc:
                 last_error = exc
+                placeholder.empty()
 
         if last_error is not None:
             st.error(f"Erro ao contactar a IA: {last_error}")
