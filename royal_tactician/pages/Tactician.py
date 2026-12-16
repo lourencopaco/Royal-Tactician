@@ -59,7 +59,7 @@ def get_llm(model_name: str) -> GoogleGenAI:
         ),
     )
     http_options = types.HttpOptions(
-        timeout=15_000, 
+        timeout=60_000, 
         retry_options=types.HttpRetryOptions(attempts=1),
     )
     return GoogleGenAI(
