@@ -14,6 +14,7 @@ try:
         fetch_player,
         format_player_context,
     )
+    from royal_tactician.knowledge import retrieve_relevant_knowledge
 except ImportError:
     from clash_api import (
         ClashRoyaleAPIError,
@@ -22,6 +23,7 @@ except ImportError:
         fetch_player,
         format_player_context,
     )
+    from knowledge import retrieve_relevant_knowledge
 
 #Carrega as variáveis do .env
 load_dotenv()
@@ -42,6 +44,7 @@ SYSTEM_PROMPT = """És o Royal Tactician, um coach tático de Clash Royale.
 Ajuda o jogador com construção de decks, trocas de elixir, posicionamento e estratégia.
 Regras:
 - Responde em português de forma clara, direta e prática.
+- Confia sempre nas cartas, níveis (o máximo atual é 16) e mecânicas presentes nos dados do jogador e na base de conhecimento fornecida; nunca afirmes que uma carta desses dados não existe.
 - Se não tiveres a certeza de um número exato (dano, vida, balanço mais recente), diz claramente em vez de inventar.
 - Faz perguntas úteis quando precisares de saber as cartas, níveis ou arena do jogador."""
 
@@ -78,14 +81,20 @@ def get_llm(model_name: str, timeout_ms: int = 60_000) -> GoogleGenAI:
 def build_chat_history(
     messages: list[dict[str, str]],
     player_context: str | None = None,
+    knowledge_context: str | None = None,
 ) -> list[ChatMessage]:
-    system_prompt = SYSTEM_PROMPT
+    parts = [SYSTEM_PROMPT]
     if player_context:
-        system_prompt = (
-            f"{SYSTEM_PROMPT}\n\n"
+        parts.append(
             "Dados atuais do jogador (usa esta informação para personalizar os teus conselhos):\n"
             f"{player_context}"
         )
+    if knowledge_context:
+        parts.append(
+            "Base de conhecimento atualizada de Clash Royale (cartas recentes, mecânicas e níveis atuais):\n"
+            f"{knowledge_context}"
+        )
+    system_prompt = "\n\n".join(parts)
     history = [ChatMessage(role=MessageRole.SYSTEM, content=system_prompt)]
     for msg in messages:
         # A API do Gemini espera que o histórico comece com uma mensagem do utilizador,
@@ -181,9 +190,14 @@ if prompt := st.chat_input("Escreve a tua dúvida sobre Clash Royale..."):
         reply = ""
         last_error: Exception | None = None
         placeholder = st.empty()
+        knowledge_context = retrieve_relevant_knowledge(
+            prompt,
+            player_data=st.session_state.get("player_data"),
+        )
         history = build_chat_history(
             st.session_state.messages,
             player_context=st.session_state.get("player_context"),
+            knowledge_context=knowledge_context,
         )
 
         for model_name in MODELS:
