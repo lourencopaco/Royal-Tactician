@@ -1,12 +1,18 @@
 import os
+from typing import Any
 
 import streamlit as st
 from dotenv import load_dotenv
-from llama_index.core.base.llms.types import ChatMessage, MessageRole
+from llama_index.core.base.llms.types import ChatMessage
 from llama_index.llms.google_genai import GoogleGenAI
 from google.genai import types
 
 try:
+    from royal_tactician.chat import (
+        SUPPORTED_IMAGE_EXTENSIONS,
+        build_chat_history,
+        extract_uploaded_images,
+    )
     from royal_tactician.clash_api import (
         ClashRoyaleAPIError,
         average_elixir,
@@ -22,6 +28,11 @@ try:
     )
     from royal_tactician.knowledge import retrieve_relevant_knowledge
 except ImportError:
+    from chat import (
+        SUPPORTED_IMAGE_EXTENSIONS,
+        build_chat_history,
+        extract_uploaded_images,
+    )
     from clash_api import (
         ClashRoyaleAPIError,
         average_elixir,
@@ -52,15 +63,6 @@ if not os.getenv("GOOGLE_API_KEY"):
     st.error("Falta configurar a variável `GOOGLE_API_KEY` no ficheiro `.env`.")
     st.stop()
 
-SYSTEM_PROMPT = """És o Royal Tactician, um coach tático de Clash Royale.
-Ajuda o jogador com construção de decks, trocas de elixir, posicionamento, análise de partidas recentes e estratégia.
-Regras:
-- Responde em português de forma clara, direta e prática.
-- Confia sempre nas cartas, níveis (o máximo atual é 16) e mecânicas presentes nos dados do jogador, no histórico de partidas e na base de conhecimento fornecida; nunca afirmes que uma carta desses dados não existe.
-- Se não tiveres a certeza de um número exato (dano, vida, balanço mais recente), diz claramente em vez de inventar.
-- Faz perguntas úteis quando precisares de saber as cartas, níveis ou arena do jogador."""
-
-
 MODELS = [
     "gemini-3.1-flash-lite",
     "gemini-3.5-flash-lite",
@@ -90,38 +92,19 @@ def get_llm(model_name: str, timeout_ms: int = 60_000) -> GoogleGenAI:
     )
 
 
-def build_chat_history(
-    messages: list[dict[str, str]],
-    player_context: str | None = None,
-    knowledge_context: str | None = None,
-    battle_log_context: str | None = None,
-) -> list[ChatMessage]:
-    parts = [SYSTEM_PROMPT]
-    if player_context:
-        parts.append(
-            "Dados atuais do jogador (usa esta informação para personalizar os teus conselhos):\n"
-            f"{player_context}"
-        )
-    if battle_log_context:
-        parts.append(
-            "Histórico recente de partidas do jogador (usa esta informação para analisar matchups, tendências e últimas partidas):\n"
-            f"{battle_log_context}"
-        )
-    if knowledge_context:
-        parts.append(
-            "Base de conhecimento atualizada de Clash Royale (cartas recentes, mecânicas e níveis atuais):\n"
-            f"{knowledge_context}"
-        )
-    system_prompt = "\n\n".join(parts)
-    history = [ChatMessage(role=MessageRole.SYSTEM, content=system_prompt)]
-    for msg in messages:
-        # A API do Gemini espera que o histórico comece com uma mensagem do utilizador,
-        # por isso ignoramos a saudação inicial fixa do assistente.
-        if msg["role"] == "assistant" and len(history) == 1:
-            continue
-        role = MessageRole.USER if msg["role"] == "user" else MessageRole.ASSISTANT
-        history.append(ChatMessage(role=role, content=msg["content"]))
-    return history
+def _render_message_content(message: dict[str, Any]) -> None:
+    if images := message.get("images"):
+        cols = st.columns(min(len(images), 3))
+        for idx, img in enumerate(images):
+            with cols[idx % len(cols)]:
+                st.image(
+                    img["data"],
+                    caption=img.get("name"),
+                    use_container_width=True,
+                )
+    if content := message.get("content"):
+        st.markdown(content)
+
 
 def stream_reply(llm: GoogleGenAI, history: list[ChatMessage]):
     seen_len = 0
@@ -272,12 +255,27 @@ if "messages" not in st.session_state:
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        _render_message_content(message)
 
-if prompt := st.chat_input("Escreve a tua dúvida sobre Clash Royale..."):
-    st.session_state.messages.append({"role": "user", "content": prompt})
+submission = st.chat_input(
+    "Escreve a tua dúvida ou anexa uma imagem do jogo...",
+    accept_file="multiple",
+    file_type=list(SUPPORTED_IMAGE_EXTENSIONS),
+)
+
+if submission and (submission.text.strip() or submission.files):
+    prompt = submission.text.strip()
+    images = extract_uploaded_images(submission.files)
+    if not prompt and not images:
+        st.warning("A imagem enviada está vazia.")
+        st.stop()
+    user_message: dict[str, Any] = {"role": "user", "content": prompt}
+    if images:
+        user_message["images"] = images
+
+    st.session_state.messages.append(user_message)
     with st.chat_message("user"):
-        st.markdown(prompt)
+        _render_message_content(user_message)
 
     with st.chat_message("assistant"):
         reply = ""
