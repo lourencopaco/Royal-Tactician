@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -55,14 +56,19 @@ def average_elixir(deck: list[dict[str, Any]]) -> float:
     return sum(costs) / len(costs)
 
 
-def _error_message_for_status(status_code: int, tag: str) -> str:
+def _error_message_for_status(
+    status_code: int,
+    tag: str,
+    detail: str | None = None,
+) -> str:
     if status_code == 400:
         return f"Formato de Player Tag inválido: {tag}."
     if status_code == 403:
-        return (
+        base = (
             "Acesso recusado pela API (403). Verifica se a `CLASH_ROYALE_API_KEY` "
             "está correta e se o teu IP atual está autorizado em developer.clashroyale.com."
         )
+        return f"{base} ({detail})" if detail else base
     if status_code == 404:
         return f"Jogador `{tag}` não encontrado."
     if status_code == 429:
@@ -72,12 +78,13 @@ def _error_message_for_status(status_code: int, tag: str) -> str:
     return f"Erro inesperado da API do Clash Royale (HTTP {status_code})."
 
 
-def fetch_player(
+def _request_player_endpoint(
     tag: str,
+    suffix: str = "",
     api_key: str | None = None,
     timeout: float = 10.0,
-) -> dict[str, Any]:
-    """Obtém os dados do jogador a partir da API oficial do Clash Royale."""
+) -> Any:
+    """Executa um pedido GET autenticado a um endpoint de jogador da API oficial."""
     token = (api_key or os.getenv("CLASH_ROYALE_API_KEY") or "").strip()
     if not token:
         raise ClashRoyaleAPIError(
@@ -86,7 +93,7 @@ def fetch_player(
 
     normalized_tag = normalize_tag(tag)
     encoded_tag = quote(normalized_tag, safe="")
-    url = f"{BASE_URL}/players/{encoded_tag}"
+    url = f"{BASE_URL}/players/{encoded_tag}{suffix}"
     headers = {"Authorization": f"Bearer {token}"}
 
     try:
@@ -101,11 +108,40 @@ def fetch_player(
         ) from exc
 
     if response.status_code != 200:
+        detail: str | None = None
+        try:
+            payload = response.json()
+            if isinstance(payload, dict) and isinstance(payload.get("message"), str):
+                detail = payload["message"]
+        except ValueError:
+            pass
         raise ClashRoyaleAPIError(
-            _error_message_for_status(response.status_code, normalized_tag)
+            _error_message_for_status(
+                response.status_code, normalized_tag, detail=detail
+            )
         )
 
     return response.json()
+
+
+def fetch_player(
+    tag: str,
+    api_key: str | None = None,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Obtém os dados do jogador a partir da API oficial do Clash Royale."""
+    data = _request_player_endpoint(tag, "", api_key=api_key, timeout=timeout)
+    return data if isinstance(data, dict) else {}
+
+
+def fetch_battle_log(
+    tag: str,
+    api_key: str | None = None,
+    timeout: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Obtém o histórico de partidas recentes do jogador a partir da API oficial."""
+    data = _request_player_endpoint(tag, "/battlelog", api_key=api_key, timeout=timeout)
+    return data if isinstance(data, list) else []
 
 
 def format_player_context(player: dict[str, Any]) -> str:
@@ -153,5 +189,188 @@ def format_player_context(player: dict[str, Any]) -> str:
         lines.extend(deck_lines)
     if top_cards_str:
         lines.append(f"Cartas mais evoluídas disponíveis: {top_cards_str}")
+
+    return "\n".join(lines)
+
+
+def parse_battle_time(battle_time: str | None) -> datetime | None:
+    """Converte o campo `battleTime` da API para `datetime` UTC."""
+    if not battle_time:
+        return None
+    for fmt in ("%Y%m%dT%H%M%S.%fZ", "%Y%m%dT%H%M%SZ"):
+        try:
+            return datetime.strptime(battle_time, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def format_battle_time(battle_time: str | None) -> str:
+    """Formata a data/hora de uma partida para leitura humana."""
+    dt = parse_battle_time(battle_time)
+    if dt is None:
+        return battle_time or "Data desconhecida"
+    return dt.strftime("%d/%m %H:%M UTC")
+
+
+def _select_player_entry(
+    team: list[dict[str, Any]],
+    player_tag: str | None = None,
+) -> dict[str, Any]:
+    """Seleciona o registo do jogador dentro da lista `team`."""
+    if not team:
+        return {}
+    if player_tag:
+        try:
+            target = normalize_tag(player_tag)
+            for member in team:
+                member_tag = member.get("tag")
+                if member_tag and normalize_tag(str(member_tag)) == target:
+                    return member
+        except ValueError:
+            pass
+    return team[0]
+
+
+def classify_battle_result(
+    battle: dict[str, Any],
+    player_tag: str | None = None,
+) -> tuple[str, int, int]:
+    """Devolve `(resultado, coroas_jogador, coroas_adversario)` de uma partida."""
+    team = battle.get("team") or []
+    opponent = battle.get("opponent") or []
+    player_entry = _select_player_entry(team, player_tag)
+    opp_entry = opponent[0] if opponent else {}
+
+    team_crowns = int(player_entry.get("crowns") or 0)
+    opp_crowns = int(opp_entry.get("crowns") or 0)
+    if team_crowns > opp_crowns:
+        return "Vitória", team_crowns, opp_crowns
+    if team_crowns < opp_crowns:
+        return "Derrota", team_crowns, opp_crowns
+    return "Empate", team_crowns, opp_crowns
+
+
+def summarize_battle_log(
+    battles: list[dict[str, Any]],
+    player_tag: str | None = None,
+) -> dict[str, int]:
+    """Calcula totais de vitórias, derrotas e empates no histórico carregado."""
+    wins = 0
+    losses = 0
+    draws = 0
+    for battle in battles:
+        result, _, _ = classify_battle_result(battle, player_tag=player_tag)
+        if result == "Vitória":
+            wins += 1
+        elif result == "Derrota":
+            losses += 1
+        else:
+            draws += 1
+    return {
+        "total": len(battles),
+        "wins": wins,
+        "losses": losses,
+        "draws": draws,
+    }
+
+
+def _format_deck_line(
+    cards: list[dict[str, Any]],
+    support_cards: list[dict[str, Any]] | None = None,
+) -> str:
+    """Formata um deck de partida de forma compacta com níveis, variantes e torre."""
+    card_parts: list[str] = []
+    for card in cards:
+        name = card.get("name", "?")
+        lvl = display_card_level(card)
+        variant = card_variant_label(card)
+        variant_str = f" {variant}" if variant else ""
+        card_parts.append(f"{name} (Nv.{lvl}{variant_str})")
+
+    meta_parts: list[str] = []
+    avg = average_elixir(cards)
+    if avg > 0:
+        meta_parts.append(f"{avg:.1f} elixir")
+    if support_cards:
+        towers = ", ".join(
+            f"{s.get('name', '?')} Nv.{display_card_level(s)}" for s in support_cards
+        )
+        meta_parts.append(f"Torre: {towers}")
+
+    meta_str = f" [{', '.join(meta_parts)}]" if meta_parts else ""
+    cards_str = ", ".join(card_parts) if card_parts else "Sem cartas registadas"
+    return f"{cards_str}{meta_str}"
+
+
+def format_battle_summary(
+    battle: dict[str, Any],
+    player_tag: str | None = None,
+) -> str:
+    """Formata uma partida individual para o contexto do LLM."""
+    team = battle.get("team") or []
+    opponent = battle.get("opponent") or []
+    player_entry = _select_player_entry(team, player_tag)
+
+    result, team_crowns, opp_crowns = classify_battle_result(
+        battle, player_tag=player_tag
+    )
+    mode = (battle.get("gameMode") or {}).get("name") or battle.get("type") or "Partida"
+    arena = (battle.get("arena") or {}).get("name")
+    when = format_battle_time(battle.get("battleTime"))
+
+    trophy_change = player_entry.get("trophyChange")
+    trophy_str = ""
+    if isinstance(trophy_change, int):
+        sign = "+" if trophy_change > 0 else ""
+        trophy_str = f" | Troféus: {sign}{trophy_change}"
+
+    arena_str = f" | Arena: {arena}" if arena else ""
+    header = f"- {result} ({team_crowns}-{opp_crowns}) | {mode}{arena_str}{trophy_str} | {when}"
+
+    lines = [header]
+    player_cards = player_entry.get("cards") or []
+    player_support = player_entry.get("supportCards") or []
+    lines.append(
+        f"  Deck do jogador: {_format_deck_line(player_cards, player_support)}"
+    )
+
+    if opponent:
+        for idx, opp in enumerate(opponent, start=1):
+            opp_name = opp.get("name", "Adversário")
+            opp_tag = opp.get("tag", "")
+            opp_label = f"{opp_name} ({opp_tag})" if opp_tag else opp_name
+            prefix = "Adversário" if len(opponent) == 1 else f"Adversário {idx}"
+            opp_cards = opp.get("cards") or []
+            opp_support = opp.get("supportCards") or []
+            lines.append(
+                f"  {prefix} ({opp_label}): {_format_deck_line(opp_cards, opp_support)}"
+            )
+
+    return "\n".join(lines)
+
+
+def format_battle_log_context(
+    battles: list[dict[str, Any]],
+    player_tag: str | None = None,
+    limit: int = 10,
+) -> str:
+    """Formata o histórico de partidas recentes para contexto do LLM."""
+    if not battles:
+        return "Sem histórico de partidas recentes disponível."
+
+    stats = summarize_battle_log(battles, player_tag=player_tag)
+    total = stats["total"]
+    winrate = (stats["wins"] / total * 100) if total else 0.0
+    summary_line = (
+        f"Resumo recente ({total} partidas): "
+        f"{stats['wins']} vitórias, {stats['losses']} derrotas, {stats['draws']} empates "
+        f"({winrate:.0f}% winrate)."
+    )
+
+    recent_battles = battles[:limit]
+    lines = [summary_line, f"Últimas {len(recent_battles)} partidas em detalhe:"]
+    for battle in recent_battles:
+        lines.append(format_battle_summary(battle, player_tag=player_tag))
 
     return "\n".join(lines)

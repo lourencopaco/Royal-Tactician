@@ -11,9 +11,14 @@ try:
         ClashRoyaleAPIError,
         average_elixir,
         card_variant_label,
+        classify_battle_result,
         display_card_level,
+        fetch_battle_log,
         fetch_player,
+        format_battle_log_context,
+        format_battle_time,
         format_player_context,
+        summarize_battle_log,
     )
     from royal_tactician.knowledge import retrieve_relevant_knowledge
 except ImportError:
@@ -21,9 +26,14 @@ except ImportError:
         ClashRoyaleAPIError,
         average_elixir,
         card_variant_label,
+        classify_battle_result,
         display_card_level,
+        fetch_battle_log,
         fetch_player,
+        format_battle_log_context,
+        format_battle_time,
         format_player_context,
+        summarize_battle_log,
     )
     from knowledge import retrieve_relevant_knowledge
 
@@ -43,10 +53,10 @@ if not os.getenv("GOOGLE_API_KEY"):
     st.stop()
 
 SYSTEM_PROMPT = """És o Royal Tactician, um coach tático de Clash Royale.
-Ajuda o jogador com construção de decks, trocas de elixir, posicionamento e estratégia.
+Ajuda o jogador com construção de decks, trocas de elixir, posicionamento, análise de partidas recentes e estratégia.
 Regras:
 - Responde em português de forma clara, direta e prática.
-- Confia sempre nas cartas, níveis (o máximo atual é 16) e mecânicas presentes nos dados do jogador e na base de conhecimento fornecida; nunca afirmes que uma carta desses dados não existe.
+- Confia sempre nas cartas, níveis (o máximo atual é 16) e mecânicas presentes nos dados do jogador, no histórico de partidas e na base de conhecimento fornecida; nunca afirmes que uma carta desses dados não existe.
 - Se não tiveres a certeza de um número exato (dano, vida, balanço mais recente), diz claramente em vez de inventar.
 - Faz perguntas úteis quando precisares de saber as cartas, níveis ou arena do jogador."""
 
@@ -84,12 +94,18 @@ def build_chat_history(
     messages: list[dict[str, str]],
     player_context: str | None = None,
     knowledge_context: str | None = None,
+    battle_log_context: str | None = None,
 ) -> list[ChatMessage]:
     parts = [SYSTEM_PROMPT]
     if player_context:
         parts.append(
             "Dados atuais do jogador (usa esta informação para personalizar os teus conselhos):\n"
             f"{player_context}"
+        )
+    if battle_log_context:
+        parts.append(
+            "Histórico recente de partidas do jogador (usa esta informação para analisar matchups, tendências e últimas partidas):\n"
+            f"{battle_log_context}"
         )
     if knowledge_context:
         parts.append(
@@ -115,6 +131,28 @@ def stream_reply(llm: GoogleGenAI, history: list[ChatMessage]):
             yield text[seen_len:]
             seen_len = len(text)
 
+def _load_player_profile(tag: str) -> str | None:
+    """Carrega perfil e histórico de partidas para o session_state."""
+    player = fetch_player(tag)
+    resolved_tag = player.get("tag", tag)
+    st.session_state.player_data = player
+    st.session_state.player_tag = resolved_tag
+    st.session_state.player_context = format_player_context(player)
+
+    try:
+        battles = fetch_battle_log(resolved_tag)
+    except ClashRoyaleAPIError as exc:
+        st.session_state.pop("battle_log", None)
+        st.session_state.pop("battle_log_context", None)
+        return str(exc)
+
+    st.session_state.battle_log = battles
+    st.session_state.battle_log_context = format_battle_log_context(
+        battles, player_tag=resolved_tag
+    )
+    return None
+
+
 def render_player_sidebar() -> None:
     with st.sidebar:
         st.header("Perfil do Jogador")
@@ -134,12 +172,14 @@ def render_player_sidebar() -> None:
 
         if submitted:
             try:
-                with st.spinner("A carregar perfil..."):
-                    player = fetch_player(tag_input)
-                st.session_state.player_data = player
-                st.session_state.player_tag = player.get("tag", tag_input)
-                st.session_state.player_context = format_player_context(player)
-                st.success(f"Perfil de {player.get('name', 'jogador')} carregado!")
+                with st.spinner("A carregar perfil e histórico..."):
+                    battle_warning = _load_player_profile(tag_input)
+                player_name = st.session_state.player_data.get("name", "jogador")
+                st.success(f"Perfil de {player_name} carregado!")
+                if battle_warning:
+                    st.warning(
+                        f"Não foi possível carregar o histórico de partidas: {battle_warning}"
+                    )
             except (ClashRoyaleAPIError, ValueError) as exc:
                 st.error(str(exc))
 
@@ -164,9 +204,59 @@ def render_player_sidebar() -> None:
                     variant_suffix = f" ({variant})" if variant else ""
                     st.caption(f"• {card.get('name', '?')} — Nv. {lvl}{variant_suffix}")
 
+            if "battle_log" in st.session_state:
+                battles = st.session_state.get("battle_log") or []
+                st.divider()
+                st.markdown("**Histórico recente**")
+                if battles:
+                    stats = summarize_battle_log(battles, player_tag=player.get("tag"))
+                    winrate = (stats["wins"] / stats["total"] * 100) if stats["total"] else 0.0
+                    c1, c2 = st.columns(2)
+                    c1.metric("Vitórias", stats["wins"])
+                    c2.metric("Derrotas", stats["losses"])
+                    draws_note = f" · {stats['draws']} empates" if stats["draws"] else ""
+                    st.caption(f"{stats['total']} partidas · {winrate:.0f}% winrate{draws_note}")
+
+                    with st.expander(f"Últimas {min(len(battles), 10)} partidas"):
+                        for battle in battles[:10]:
+                            result, team_crowns, opp_crowns = classify_battle_result(
+                                battle, player_tag=player.get("tag")
+                            )
+                            icon = "✅" if result == "Vitória" else "❌" if result == "Derrota" else "⚖️"
+                            mode = (battle.get("gameMode") or {}).get("name") or battle.get("type") or "Partida"
+                            opponent = battle.get("opponent") or []
+                            opp_name = (
+                                ", ".join(o.get("name", "Adversário") for o in opponent)
+                                if opponent
+                                else "Adversário"
+                            )
+                            when = format_battle_time(battle.get("battleTime"))
+                            st.caption(
+                                f"{icon} **{result} {team_crowns}-{opp_crowns}** · {mode} vs {opp_name} ({when})"
+                            )
+                else:
+                    st.caption("Sem partidas recentes registadas.")
+
+            if st.button("Atualizar perfil e histórico", use_container_width=True):
+                try:
+                    with st.spinner("A atualizar perfil e histórico..."):
+                        battle_warning = _load_player_profile(
+                            st.session_state.get("player_tag", "")
+                        )
+                    if battle_warning:
+                        st.warning(
+                            f"Perfil atualizado, mas falhou o histórico: {battle_warning}"
+                        )
+                    else:
+                        st.rerun()
+                except (ClashRoyaleAPIError, ValueError) as exc:
+                    st.error(str(exc))
+
             if st.button("Limpar perfil", use_container_width=True):
                 st.session_state.pop("player_data", None)
                 st.session_state.pop("player_context", None)
+                st.session_state.pop("battle_log", None)
+                st.session_state.pop("battle_log_context", None)
                 st.rerun()
 
 
@@ -196,11 +286,13 @@ if prompt := st.chat_input("Escreve a tua dúvida sobre Clash Royale..."):
         knowledge_context = retrieve_relevant_knowledge(
             prompt,
             player_data=st.session_state.get("player_data"),
+            battle_log=st.session_state.get("battle_log"),
         )
         history = build_chat_history(
             st.session_state.messages,
             player_context=st.session_state.get("player_context"),
             knowledge_context=knowledge_context,
+            battle_log_context=st.session_state.get("battle_log_context"),
         )
 
         for model_name in MODELS:
